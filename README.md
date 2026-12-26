@@ -1,7 +1,5 @@
 # Image Moderation API
 
-[![CI](https://github.com/ArbanArfan/Image-Moderation-FastAPI/actions/workflows/ci.yml/badge.svg)](https://github.com/ArbanArfan/Image-Moderation-FastAPI/actions/workflows/ci.yml)
-
 A REST API that checks uploaded images before an app shows them to people. It handles access tokens, upload validation, usage tracking and scoring, and the scoring engine can be replaced without touching the rest.
 
 **Stack:** Python 3.12, FastAPI, Pydantic, MongoDB (Motor), Pillow, NumPy, Docker Compose, pytest, GitHub Actions
