@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Moderation API</title>
+<style>
+  :root { color-scheme: light dark; --ink: #12183a; --muted: #5a6078; --card: #fff; --page: #f3f5fb; --line: #d9deee; --blue: #3557e8; --good: #12724a; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eef0fa; --muted: #a9b0ca; --card: #1a2146; --page: #10152f; --line: #333c68; --blue: #5b78f5; --good: #6fd6a8; --bad: #ff9a92; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { margin: 0 0 4px; font-size: 1.9rem; line-height: 1.2; }
+  h2 { margin: 0 0 14px; font-size: 1.15rem; }
+  p { margin: 0; color: var(--muted); }
+  .grid { display: grid; gap: 20px; margin-top: 28px; }
+  @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } .wide { grid-column: 1 / -1; } }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px; min-width: 0; }
+  label { display: block; margin: 0 0 6px; font-weight: 600; }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin: 0 0 14px; }
+  input[type=password], input[type=text], input[type=file] { width: 100%; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+  button { min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px; background: #3557e8; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.quiet { background: transparent; color: var(--bad); border: 1px solid var(--line); }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .status { margin-top: 12px; overflow-wrap: anywhere; }
+  .error { color: var(--bad); } .success { color: var(--good); }
+  meter { width: 100%; height: 14px; }
+  .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .verdict { font-size: 1.5rem; font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Image Moderation API</h1>
+  <p>Check an image and see the score for each category.</p>
+
+  <div class="grid">
+    <section>
+      <h2>Access</h2>
+      <form id="login">
+        <label for="token">API token</label>
+        <input id="token" type="password" autocomplete="off" required>
+        <button>Check token</button>
+      </form>
+      <p id="login-status" class="status" role="status"></p>
+    </section>
+
+    <section>
+      <h2>Image</h2>
+      <form id="upload">
+        <label for="file">JPEG, PNG, GIF or WebP</label>
+        <input id="file" type="file" accept="image/jpeg,image/png,image/gif,image/webp" required>
+        <button>Check image</button>
+      </form>
+      <p id="upload-status" class="status" role="status"></p>
+    </section>
+
+    <section id="result" class="wide" hidden>
+      <h2>Result</h2>
+      <p id="verdict" class="verdict"></p>
+      <div id="categories"></div>
+      <p id="details" class="status"></p>
+    </section>
+
+    <section id="admin" class="wide" hidden>
+      <h2>Tokens</h2>
+      <form id="create">
+        <label for="name">Name of the client</label>
+        <input id="name" type="text" maxlength="80" required>
+        <label class="check"><input id="is-admin" type="checkbox"> Can manage tokens</label>
+        <button>Create token</button>
+      </form>
+      <p id="create-status" class="status" role="status"></p>
+      <div id="tokens"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+  const API = `${location.protocol}//${location.hostname}:7000`;
+  const $ = (id) => document.getElementById(id);
+  const percent = (value) => `${(value * 100).toFixed(1)}%`;
+
+  // Every value is written with textContent, so API data can never run as HTML.
+  const element = (tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+
+  const say = (id, text, kind) => {
+    $(id).textContent = text;
+    $(id).className = `status ${kind ?? ""}`;
+  };
+
+  async function call(path, options = {}) {
+    const headers = { Authorization: `Bearer ${$("token").value.trim()}`, ...options.headers };
+    let response;
+    try {
+      response = await fetch(API + path, { ...options, headers });
+    } catch {
+      throw new Error("The API can't be reached. Check that it is running on port 7000.");
+    }
+    if (response.status === 204) return null;
+    const body = await response.json();
+    if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The request was not valid.");
+    return body;
+  }
+
+  const onSubmit = (form, status, action) => $(form).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    say(status, "Working…");
+    try { await action(); } catch (error) { say(status, error.message, "error"); }
+  });
+
+  onSubmit("login", "login-status", async () => {
+    $("admin").hidden = true;
+    const me = await call("/auth/me");
+    say("login-status", `Signed in as ${me.name}.`, "success");
+    $("admin").hidden = !me.is_admin;
+    if (me.is_admin) await showTokens();
+  });
+
+  onSubmit("upload", "upload-status", async () => {
+    const body = new FormData();
+    body.append("file", $("file").files[0]);
+    const result = await call("/moderate", { method: "POST", body });
+    say("upload-status", "Done.", "success");
+    $("verdict").textContent = `${result.is_safe ? "Safe" : "Flagged"}, risk ${percent(result.risk_score)}`;
+    $("verdict").className = `verdict ${result.is_safe ? "success" : "error"}`;
+    $("categories").replaceChildren(...result.categories.map((category) => {
+      const meter = element("meter");
+      meter.value = category.score;
+      meter.setAttribute("aria-label", category.name);
+      const box = element("div");
+      const row = element("div", undefined, "row");
+      row.append(element("span", category.name), element("span", `${percent(category.score)}${category.flagged ? ", flagged" : ""}`));
+      box.append(row, meter);
+      return box;
+    }));
+    $("details").textContent = `Engine: ${result.engine}. Checked in ${result.processing_time_ms} ms.`;
+    $("result").hidden = false;
+  });
+
+  onSubmit("create", "create-status", async () => {
+    const created = await call("/auth/tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("name").value, is_admin: $("is-admin").checked }),
+    });
+    say("create-status", `Copy this token now, it is shown only once: ${created.token}`, "success");
+    $("create").reset();
+    await showTokens();
+  });
+
+  async function showTokens() {
+    const tokens = await call("/auth/tokens");
+    $("tokens").replaceChildren(...tokens.map((token) => {
+      const row = element("div", undefined, "row");
+      const remove = element("button", "Delete", "quiet");
+      remove.setAttribute("aria-label", `Delete ${token.name}`);
+      remove.addEventListener("click", async () => {
+        if (!confirm(`Delete the token "${token.name}"?`)) return;
+        try { await call(`/auth/tokens/${token.id}`, { method: "DELETE" }); await showTokens(); }
+        catch (error) { say("create-status", error.message, "error"); }
+      });
+      row.append(element("span", `${token.name}${token.is_admin ? " (admin)" : ""}, ${token.usage_count} checks`), remove);
+      return row;
+    }));
+  }
+</script>
+</body>
+</html>

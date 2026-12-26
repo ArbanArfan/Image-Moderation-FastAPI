@@ -1,39 +1,34 @@
-# docker-compose.yml
-
-
 services:
+  mongodb:
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build: ./backend
     ports:
       - "7000:7000"
     environment:
-      - MONGODB_URL=${MONGODB_URL:-mongodb://mongodb:27017/image_moderation}
-      - DATABASE_NAME=${DATABASE_NAME:-image_moderation}
-      - DEBUG=false
-    volumes:
-      - ./logs:/app/logs
-    restart: unless-stopped
-    networks:
-      - image-moderation-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:7000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
+      MONGODB_URL: ${MONGODB_URL:-mongodb://mongodb:27017}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      RISK_THRESHOLD: ${RISK_THRESHOLD:-0.6}
+      MAX_IMAGE_SIZE_MB: ${MAX_IMAGE_SIZE_MB:-10}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    depends_on:
+      mongodb:
+        condition: service_healthy
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
+    build: ./frontend
     ports:
       - "3000:80"
     depends_on:
       - backend
-    restart: unless-stopped
-    networks:
-      - image-moderation-network
 
-networks:
-  image-moderation-network:
-    driver: bridge
+volumes:
+  mongo-data:
